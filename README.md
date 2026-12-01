@@ -14,7 +14,7 @@ Equipo E3 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
 | Cada cuánto se actualiza | La fuente: cada día a las 00:00 (hora de Colombia), con lo registrado el día anterior; el reporte: cada mes |
 | Dato a confirmar | Que id_orden no se repita (sobre todo en las órdenes de Sede Norte, cargadas desde planilla), que las fechas de solicitud, atención y cierre estén completas y que los valores, que llegan como texto, se conviertan bien |
 | Tres indicadores | 1. Tiempo de respuesta ante fallas · 2. Cumplimiento del preventivo · 3. Disponibilidad de equipos |
-| Terminó bien si… | Las filas cargadas son iguales al total de la fuente (count(*)), no hay id_orden repetidos y el reporte mensual muestra los tres indicadores y una lista priorizada|
+| Terminó bien si… | Las filas cargadas son iguales al count(*) de la API (1390 = 1390), no hay id_orden repetidos en el staging ni en el hecho (1351 = 1351), el indicador desde el hecho da lo mismo que desde la consulta mes por mes (521 filas) y el reporte mensual muestra los tres indicadores y una lista priorizada |
 | No vamos a construir | Predicción de fallas, una app web, ni cambios en la API. Las conclusiones no valen para un hospital real |
 
 ## Contrato de datos
@@ -31,6 +31,7 @@ Equipo E3 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
 |---|---|---|
 | 2026-11-17 | Usar la API del Hospital Monteverde como fuente | No hay acceso a datos reales de un hospital y las fallas no se publican en portales abiertos. Por ende, el profesor construyó una base simulada a partir de nuestro brief |
 | 2026-11-24 | Perfilar el bruto con `perfil.py` (pandas) antes de limpiar | La API no agrupa; un script deja las cifras repetibles por cualquiera del equipo. Las reglas del staging salen de este perfil (ver «Perfil de la fuente») |
+| 2026-12-01 | Excluir del indicador 1 las correctivas con la atención antes de la solicitud y poner la mediana junto al promedio | 2 órdenes (mayo y agosto) dan tiempos negativos; en julio 11 de 70 pasan de 48 h y el promedio (93.7 h) se aleja de la mediana (7.3 h) · 523 − 2 = 521 filas que entran |
 
 ## Reglas del repositorio
 
@@ -99,3 +100,55 @@ Consulta: sql/stg_ordenes.sql
 3. Si mañana la API publica órdenes con `fecha_solicitud` en un formato que T2 no conoce (por ejemplo `2026/11/27 08:00`), ¿qué pasaría con esas filas en el staging y cuál de tus controles te lo mostraría?
    Respuesta: Quedarían con fecha_solicitud en nulo, sin error y sin perder la fila, porque SAFE.PARSE_DATETIME devuelve nulo cuando no puede convertir. Lo mostraría el control 08 (fecha_solicitud con texto que no convirtió), que hoy da 0 y dejaría de serlo. Esas órdenes no entrarían en el tiempo de respuesta.
    El control 08 cuenta las fechas de solicitud que traen texto pero que T2 no pudo convertir. Hoy da 0; si algún día sube, significa que llegó un formato nuevo.
+
+## Mi indicador (S6)
+
+**Pregunta:** ¿cuánto tarda el hospital en atender una falla, mes a mes?
+**Indicador 1:** horas entre `fecha_solicitud` y `fecha_atencion` de las órdenes Correctivo, por mes de solicitud (promedio y mediana). Consulta: `sql/indicador_1.sql`.
+
+Una fila de `staging.stg_ordenes` = una orden de mantenimiento · Llave: `id_orden`.
+Granularidad: 1351 filas = 1351 llaves = 1351 llaves con sus valores.
+H1: si `id_orden` se repite, se queda la actualizada más recientemente (`socrata_actualizado`). El staging ya trae una por llave; la regla queda escrita como salvaguarda.
+
+| Control | Esperaba | Salió | ¿Cuadra? |
+|---|---|---|---|
+| Llaves distintas = filas con n_copia = 1 | iguales (1351) | 1351 = 1351 | Sí |
+| Filas que entran al indicador | 521 | 521 | Sí |
+| Correctivas con atención antes de la solicitud (excluidas) | 2 | 2 | Sí |
+
+Resultado:
+
+| Mes | Filas que entran | Horas promedio | Horas mediana |
+|---|---|---|---|
+| 2026-05 | 82 | 10.4 | 4.1 |
+| 2026-06 | 83 | 10.5 | 4.0 |
+| 2026-07 | 70 | 93.7 | 7.3 |
+| 2026-08 | 76 | 13.4 | 4.8 |
+| 2026-09 | 88 | 8.8 | 4.0 |
+| 2026-10 | 82 | 10.1 | 4.1 |
+| 2026-11 | 40 | 10.5 | 3.6 |
+
+**Lo que este indicador no dice:**
+- Noviembre es un mes incompleto: la fuente llega hasta el corte del 19 de noviembre.
+- Quedan fuera 2 órdenes con la atención antes de la solicitud (mayo y agosto): un tiempo negativo no tiene sentido. No se corrigieron; se excluyen y se cuentan.
+- Quedan fuera 12 correctivas sin `fecha_atencion` (535 correctivas, 523 con atención).
+- Julio: el promedio (93.7 h) está muy por encima de la mediana (7.3 h). 11 de sus 70 órdenes pasaron de 48 horas (los otros meses tienen entre 0 y 3). No sabemos la causa: es una pregunta abierta, no una conclusión.
+- No separa equipos críticos (glucómetros, bombas de infusión, máquinas de gases): falta cargar y preparar la tabla de equipos.
+
+
+## Mi hecho (S6)
+
+Una fila de `mart.fct_ordenes` = una orden de mantenimiento, identificada por `id_orden` (`sql/fct_ordenes.sql`).
+Filas del staging → filas del hecho: 1351 → 1351. El staging ya traía una fila por llave, así que H1 no quita ninguna.
+Llaves = filas en el hecho: 1351 = 1351.
+El indicador desde el hecho (`sql/indicador_1_desde_hecho.sql`) = el de la consulta (`sql/indicador_1.sql`): Sí, mes por mes (521 filas en total).
+
+
+## Mi consulta en 3 respuestas (S6)
+Consulta: sql/indicador_1.sql
+1. En tus controles, el 04 da 521 filas que entran y el 05 da 2. ¿Cómo se relacionan con las 523 correctivas con fecha_atencion y por qué las 2 no entran?
+   Respuesta: De las 523 correctivas con fecha_atencion, 2 (una en mayo y una en agosto) tienen la atención antes de la solicitud. Un tiempo de respuesta negativo no tiene sentido, así que no entran al indicador y las cuenta el control 05. Por eso 523 − 2 = 521, que es lo que da el control 04.
+2. Tu staging ya tiene una fila por id_orden. ¿Para qué sirve el ROW_NUMBER() con n_copia = 1 y qué pasaría si mañana llegara un id_orden repetido?
+   Respuesta: ROW_NUMBER() numera las filas de cada id_orden (1, 2, 3…) según el orden que le doy: la actualizada más recientemente primero. Hoy cada id_orden tiene una sola fila, así que todas valen 1 y el filtro no quita nada. Si mañana llegara un id_orden repetido, una de sus filas tendría n_copia = 1 y la otra n_copia = 2, y el WHERE n_copia = 1 dejaría solo una, así que la orden no se contaría doble.
+3. En julio el promedio es 93.7 horas y la mediana 7.3. ¿Qué te dice y qué no te dice cada cifra, y qué habría que averiguar antes de concluir algo?
+   Respuesta: El promedio dice cuántas horas tardó en promedio el hospital en atender una falla, pero lo inflan unas pocas órdenes muy lentas: 11 de las 70 de julio pasaron de 48 horas. La mediana (7.3 h) muestra lo típico: la mayoría se atendió en un tiempo normal. Ninguna de las dos explica por qué julio fue más lento. Antes de concluir habría que ver si esas 11 órdenes comparten servicio, equipo o ejecutor y si hubo una acumulación de pendientes.
