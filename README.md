@@ -133,3 +133,11 @@ Resultado:
 - Quedan fuera 12 correctivas sin `fecha_atencion` (535 correctivas, 523 con atención).
 - Julio: el promedio (93.7 h) está muy por encima de la mediana (7.3 h). 11 de sus 70 órdenes pasaron de 48 horas (los otros meses tienen entre 0 y 3). No sabemos la causa: es una pregunta abierta, no una conclusión.
 - No separa equipos críticos (glucómetros, bombas de infusión, máquinas de gases): falta cargar y preparar la tabla de equipos.
+
+
+## Mi hecho (S6)
+
+Una fila de `mart.fct_ordenes` = una orden de mantenimiento, identificada por `id_orden` (`sql/fct_ordenes.sql`).
+Filas del staging → filas del hecho: 1351 → 1351. El staging ya traía una fila por llave, así que H1 no quita ninguna.
+Llaves = filas en el hecho: 1351 = 1351.
+El indicador desde el hecho (`sql/indicador_1_desde_hecho.sql`) = el de la consulta (`sql/indicador_1.sql`): Sí, mes por mes (521 filas en total).
