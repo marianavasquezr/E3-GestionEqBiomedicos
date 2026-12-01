@@ -99,3 +99,37 @@ Consulta: sql/stg_ordenes.sql
 3. Si mañana la API publica órdenes con `fecha_solicitud` en un formato que T2 no conoce (por ejemplo `2026/11/27 08:00`), ¿qué pasaría con esas filas en el staging y cuál de tus controles te lo mostraría?
    Respuesta: Quedarían con fecha_solicitud en nulo, sin error y sin perder la fila, porque SAFE.PARSE_DATETIME devuelve nulo cuando no puede convertir. Lo mostraría el control 08 (fecha_solicitud con texto que no convirtió), que hoy da 0 y dejaría de serlo. Esas órdenes no entrarían en el tiempo de respuesta.
    El control 08 cuenta las fechas de solicitud que traen texto pero que T2 no pudo convertir. Hoy da 0; si algún día sube, significa que llegó un formato nuevo.
+
+## Mi indicador (S6)
+
+**Pregunta:** ¿cuánto tarda el hospital en atender una falla, mes a mes?
+**Indicador 1:** horas entre `fecha_solicitud` y `fecha_atencion` de las órdenes Correctivo, por mes de solicitud (promedio y mediana). Consulta: `sql/indicador_1.sql`.
+
+Una fila de `staging.stg_ordenes` = una orden de mantenimiento · Llave: `id_orden`.
+Granularidad: 1351 filas = 1351 llaves = 1351 llaves con sus valores.
+H1: si `id_orden` se repite, se queda la actualizada más recientemente (`socrata_actualizado`). El staging ya trae una por llave; la regla queda escrita como salvaguarda.
+
+| Control | Esperaba | Salió | ¿Cuadra? |
+|---|---|---|---|
+| Llaves distintas = filas con n_copia = 1 | iguales (1351) | 1351 = 1351 | Sí |
+| Filas que entran al indicador | 521 | 521 | Sí |
+| Correctivas con atención antes de la solicitud (excluidas) | 2 | 2 | Sí |
+
+Resultado:
+
+| Mes | Filas que entran | Horas promedio | Horas mediana |
+|---|---|---|---|
+| 2026-05 | 82 | 10.4 | 4.1 |
+| 2026-06 | 83 | 10.5 | 4.0 |
+| 2026-07 | 70 | 93.7 | 7.3 |
+| 2026-08 | 76 | 13.4 | 4.8 |
+| 2026-09 | 88 | 8.8 | 4.0 |
+| 2026-10 | 82 | 10.1 | 4.1 |
+| 2026-11 | 40 | 10.5 | 3.6 |
+
+**Lo que este indicador no dice:**
+- Noviembre es un mes incompleto: la fuente llega hasta el corte del 19 de noviembre.
+- Quedan fuera 2 órdenes con la atención antes de la solicitud (mayo y agosto): un tiempo negativo no tiene sentido. No se corrigieron; se excluyen y se cuentan.
+- Quedan fuera 12 correctivas sin `fecha_atencion` (535 correctivas, 523 con atención).
+- Julio: el promedio (93.7 h) está muy por encima de la mediana (7.3 h). 11 de sus 70 órdenes pasaron de 48 horas (los otros meses tienen entre 0 y 3). No sabemos la causa: es una pregunta abierta, no una conclusión.
+- No separa equipos críticos (glucómetros, bombas de infusión, máquinas de gases): falta cargar y preparar la tabla de equipos.
