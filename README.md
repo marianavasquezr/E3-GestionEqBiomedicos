@@ -141,3 +141,13 @@ Una fila de `mart.fct_ordenes` = una orden de mantenimiento, identificada por `i
 Filas del staging → filas del hecho: 1351 → 1351. El staging ya traía una fila por llave, así que H1 no quita ninguna.
 Llaves = filas en el hecho: 1351 = 1351.
 El indicador desde el hecho (`sql/indicador_1_desde_hecho.sql`) = el de la consulta (`sql/indicador_1.sql`): Sí, mes por mes (521 filas en total).
+
+
+## Mi consulta en 3 respuestas (S6)
+Consulta: sql/indicador_1.sql
+1. En tus controles, el 04 da 521 filas que entran y el 05 da 2. ¿Cómo se relacionan con las 523 correctivas con fecha_atencion y por qué las 2 no entran?
+   Respuesta: De las 523 correctivas con fecha_atencion, 2 (una en mayo y una en agosto) tienen la atención antes de la solicitud. Un tiempo de respuesta negativo no tiene sentido, así que no entran al indicador y las cuenta el control 05. Por eso 523 − 2 = 521, que es lo que da el control 04.
+2. Tu staging ya tiene una fila por id_orden. ¿Para qué sirve el ROW_NUMBER() con n_copia = 1 y qué pasaría si mañana llegara un id_orden repetido?
+   Respuesta: ROW_NUMBER() numera las filas de cada id_orden (1, 2, 3…) según el orden que le doy: la actualizada más recientemente primero. Hoy cada id_orden tiene una sola fila, así que todas valen 1 y el filtro no quita nada. Si mañana llegara un id_orden repetido, una de sus filas tendría n_copia = 1 y la otra n_copia = 2, y el WHERE n_copia = 1 dejaría solo una, así que la orden no se contaría doble.
+3. En julio el promedio es 93.7 horas y la mediana 7.3. ¿Qué te dice y qué no te dice cada cifra, y qué habría que averiguar antes de concluir algo?
+   Respuesta: El promedio dice cuántas horas tardó en promedio el hospital en atender una falla, pero lo inflan unas pocas órdenes muy lentas: 11 de las 70 de julio pasaron de 48 horas. La mediana (7.3 h) muestra lo típico: la mayoría se atendió en un tiempo normal. Ninguna de las dos explica por qué julio fue más lento. Antes de concluir habría que ver si esas 11 órdenes comparten servicio, equipo o ejecutor y si hubo una acumulación de pendientes.
