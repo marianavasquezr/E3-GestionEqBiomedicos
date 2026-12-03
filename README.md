@@ -152,3 +152,20 @@ Consulta: sql/indicador_1.sql
    Respuesta: ROW_NUMBER() numera las filas de cada id_orden (1, 2, 3…) según el orden que le doy: la actualizada más recientemente primero. Hoy cada id_orden tiene una sola fila, así que todas valen 1 y el filtro no quita nada. Si mañana llegara un id_orden repetido, una de sus filas tendría n_copia = 1 y la otra n_copia = 2, y el WHERE n_copia = 1 dejaría solo una, así que la orden no se contaría doble.
 3. En julio el promedio es 93.7 horas y la mediana 7.3. ¿Qué te dice y qué no te dice cada cifra, y qué habría que averiguar antes de concluir algo?
    Respuesta: El promedio dice cuántas horas tardó en promedio el hospital en atender una falla, pero lo inflan unas pocas órdenes muy lentas: 11 de las 70 de julio pasaron de 48 horas. La mediana (7.3 h) muestra lo típico: la mayoría se atendió en un tiempo normal. Ninguna de las dos explica por qué julio fue más lento. Antes de concluir habría que ver si esas 11 órdenes comparten servicio, equipo o ejecutor y si hubo una acumulación de pendientes.
+
+## Mis controles (S7)
+
+Controles de calidad sobre `mart.fct_ordenes` (una fila = una orden de mantenimiento, llave `id_orden`). Cada control tiene un esperado escrito antes de correr y la fuente de donde sale. El SQL está en `sql/controles.sql`.
+
+| Control | Esperado | De dónde sale | Salió | Estado |
+|---|---|---|---|---|
+| Completitud: órdenes del hecho sin `fecha_solicitud` | 0 | En el bruto 0 órdenes venían sin `fecha_solicitud` (control 07 de `controles_stg.sql`), y sin ella no se puede calcular el tiempo de respuesta | 0 | OK |
+| Unicidad: `id_orden` repetidos en el hecho | 0 | El grano del hecho es una fila por orden, y la regla T3 deja una fila por `id_orden` | 0 | OK |
+| Consistencia: filas del bruto menos filas del hecho | 39 | Las 39 filas repetidas que quita T3 (20 copias exactas + 10 que solo cambian `fecha_registro` + 9 que cambian `fecha_cierre`), documentadas en este README | 39 | OK |
+| Oportunidad: días desde la última `fecha_solicitud` | ≤ 2 | La API publica cada día a las 00:00 (hora Colombia) lo del día anterior | 15 | REVISAR (límite declarado) |
+
+**Qué no controlo con esto:** `fecha_atencion` puede venir vacía (66 órdenes). No la uso en completitud porque una orden aún abierta puede no tenerla todavía; se cuenta aparte en el indicador.
+
+**Límite declarado:** el bruto es una foto de la extracción del 19 de noviembre. El control de oportunidad da REVISAR (15 días) porque la última solicitud es del 18 de noviembre y la API ya publicó datos más recientes. No se cambió el esperado para que diera OK; se resuelve con una nueva extracción.
+
+Lo vi fallar: cambié id_orden por tipo_mantenimiento en el control de unicidad y el control dio 1349 (REVISAR). Lo dejé como estaba y volvió a dar 0 (OK).
