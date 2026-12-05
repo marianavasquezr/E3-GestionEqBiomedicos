@@ -152,3 +152,29 @@ Consulta: sql/indicador_1.sql
    Respuesta: ROW_NUMBER() numera las filas de cada id_orden (1, 2, 3…) según el orden que le doy: la actualizada más recientemente primero. Hoy cada id_orden tiene una sola fila, así que todas valen 1 y el filtro no quita nada. Si mañana llegara un id_orden repetido, una de sus filas tendría n_copia = 1 y la otra n_copia = 2, y el WHERE n_copia = 1 dejaría solo una, así que la orden no se contaría doble.
 3. En julio el promedio es 93.7 horas y la mediana 7.3. ¿Qué te dice y qué no te dice cada cifra, y qué habría que averiguar antes de concluir algo?
    Respuesta: El promedio dice cuántas horas tardó en promedio el hospital en atender una falla, pero lo inflan unas pocas órdenes muy lentas: 11 de las 70 de julio pasaron de 48 horas. La mediana (7.3 h) muestra lo típico: la mayoría se atendió en un tiempo normal. Ninguna de las dos explica por qué julio fue más lento. Antes de concluir habría que ver si esas 11 órdenes comparten servicio, equipo o ejecutor y si hubo una acumulación de pendientes.
+
+## Mis controles (S7)
+
+Controles de calidad sobre `mart.fct_ordenes` (una fila = una orden de mantenimiento, llave `id_orden`). Cada control tiene un esperado escrito antes de correr y la fuente de donde sale. El SQL está en `sql/controles.sql`.
+
+| Control | Esperado | De dónde sale | Salió | Estado |
+|---|---|---|---|---|
+| Completitud: órdenes del hecho sin `fecha_solicitud` | 0 | En el bruto 0 órdenes venían sin `fecha_solicitud` (control 07 de `controles_stg.sql`), y sin ella no se puede calcular el tiempo de respuesta | 0 | OK |
+| Unicidad: `id_orden` repetidos en el hecho | 0 | El grano del hecho es una fila por orden, y la regla T3 deja una fila por `id_orden` | 0 | OK |
+| Consistencia: filas del bruto menos filas del hecho | 39 | Las 39 filas repetidas que quita T3 (20 copias exactas + 10 que solo cambian `fecha_registro` + 9 que cambian `fecha_cierre`), documentadas en este README | 39 | OK |
+| Oportunidad: días desde la última `fecha_solicitud` | ≤ 2 | La API publica cada día a las 00:00 (hora Colombia) lo del día anterior | 15 | REVISAR (límite declarado) |
+
+**Qué no controlo con esto:** `fecha_atencion` puede venir vacía (66 órdenes). No la uso en completitud porque una orden aún abierta puede no tenerla todavía; se cuenta aparte en el indicador.
+
+**Límite declarado:** el bruto es una foto de la extracción del 19 de noviembre. El control de oportunidad da REVISAR (15 días) porque la última solicitud es del 18 de noviembre y la API ya publicó datos más recientes. No se cambió el esperado para que diera OK; se resuelve con una nueva extracción.
+
+Lo vi fallar: cambié id_orden por tipo_mantenimiento en el control de unicidad y el control dio 1349 (REVISAR). Lo dejé como estaba y volvió a dar 0 (OK).
+
+## Mi consulta en 3 respuestas (S7)
+Consulta: sql/controles.sql
+1. Tu control de consistencia compara las filas del bruto con las del hecho y espera 39, no 0. ¿Qué error del mundo real detecta ese control, y qué te diría si un día diera 45 o 30 en vez de 39?
+   Respuesta: Detecta que se pierdan o se multipliquen filas entre dos capas sin una regla escrita que lo explique. El 39 sale de mi README: son las filas repetidas que quita T3 (20 + 10 + 9). Si diera 45, se perderían 6 filas más de las que explica T3, así que algo estaría quitando filas sin regla. Si diera 30, T3 habría quitado menos repetidas de lo esperado, o el bruto habría cambiado con una nueva extracción.
+2. Hiciste fallar a propósito el control de unicidad cambiando `id_orden` por `tipo_mantenimiento`, y dio 1349 con REVISAR. ¿Qué te dice ese número y qué harías si el control diera REVISAR de verdad, con tu llave correcta, el día que llegue una nueva extracción?
+   Respuesta: El 1349 es 1351 filas menos 2 valores distintos de `tipo_mantenimiento`: como esa columna no es llave, se repite muchísimo. Me confirma que el control sí avisa y que no da 0 siempre. Si diera REVISAR de verdad, no seguiría hasta explicarlo: miraría qué `id_orden` se repiten, si son copias exactas o cambian `fecha_registro` o `fecha_cierre`, y si T3 sigue funcionando con los datos nuevos. Luego escribiría la regla en el README, sin esconder el problema con un DISTINCT.
+3. Tus datos tienen 2 órdenes correctivas con la atención antes de la solicitud (una en mayo y una en agosto). ¿Alguno de tus cuatro controles de `sql/controles.sql` las detectaría? Explica por qué sí o por qué no, y cuál control agregarías.
+   Respuesta: Ninguno las detectaría. Completitud solo mira que `fecha_solicitud` no esté vacía, y en esas órdenes ambas fechas existen. Unicidad solo mira que `id_orden` no se repita, consistencia solo cuenta filas, y oportunidad solo mira la fecha más reciente. Agregaría un control que cuente las órdenes con `fecha_atencion` menor que `fecha_solicitud`, con esperado 2, que es lo que dice mi README. Si mañana llegara una tercera, daría REVISAR.
