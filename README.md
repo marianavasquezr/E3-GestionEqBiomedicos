@@ -178,3 +178,44 @@ Consulta: sql/controles.sql
    Respuesta: El 1349 es 1351 filas menos 2 valores distintos de `tipo_mantenimiento`: como esa columna no es llave, se repite muchísimo. Me confirma que el control sí avisa y que no da 0 siempre. Si diera REVISAR de verdad, no seguiría hasta explicarlo: miraría qué `id_orden` se repiten, si son copias exactas o cambian `fecha_registro` o `fecha_cierre`, y si T3 sigue funcionando con los datos nuevos. Luego escribiría la regla en el README, sin esconder el problema con un DISTINCT.
 3. Tus datos tienen 2 órdenes correctivas con la atención antes de la solicitud (una en mayo y una en agosto). ¿Alguno de tus cuatro controles de `sql/controles.sql` las detectaría? Explica por qué sí o por qué no, y cuál control agregarías.
    Respuesta: Ninguno las detectaría. Completitud solo mira que `fecha_solicitud` no esté vacía, y en esas órdenes ambas fechas existen. Unicidad solo mira que `id_orden` no se repita, consistencia solo cuenta filas, y oportunidad solo mira la fecha más reciente. Agregaría un control que cuente las órdenes con `fecha_atencion` menor que `fecha_solicitud`, con esperado 2, que es lo que dice mi README. Si mañana llegara una tercera, daría REVISAR.
+
+## Mi conclusión (S8)
+
+**Población y periodo:** órdenes de mantenimiento correctivo del Hospital Monteverde (datos sintéticos), con `fecha_atencion` y sin tiempos negativos: 481 órdenes de mayo a octubre de 2026. Periodos completos: mayo a octubre (cada mes va del día 1 al último). Noviembre queda fuera porque llega del 2 al 18 (corte de la extracción del 19). Unidad: horas entre la solicitud y la atención.
+
+**Hallazgo 1 (`sql/hallazgo_1.sql`):** en las órdenes correctivas del Hospital Monteverde, de mayo a octubre de 2026, la mediana del tiempo de respuesta estuvo entre 4,0 y 4,8 horas en cinco de los seis meses. En julio la mediana fue 7,4 h, pero el promedio subió a 93,7 h y el percentil 90 a 453,1 h, frente a un percentil 90 de entre 22,2 y 30,5 h en los demás meses.
+
+| Mes | Órdenes | Promedio (h) | Mediana (h) | Percentil 90 (h) | Más de 48 h |
+|---|---|---|---|---|---|
+| 2026-05 | 82 | 10.4 | 4.2 | 24.1 | 1 |
+| 2026-06 | 83 | 10.5 | 4.0 | 22.2 | 3 |
+| 2026-07 | 70 | 93.7 | 7.4 | 453.1 | 11 |
+| 2026-08 | 76 | 13.4 | 4.8 | 30.5 | 3 |
+| 2026-09 | 88 | 8.8 | 4.0 | 24.0 | 1 |
+| 2026-10 | 82 | 10.1 | 4.1 | 23.6 | 3 |
+
+La mediana de julio da 7,4 aquí y 7,3 en «Mi indicador (S6)»: aquí se calcula exacta (`PERCENTILE_CONT`) y allá era aproximada (`APPROX_QUANTILES`).
+
+**Hallazgo 2 (`sql/hallazgo_2.sql`):** en julio de 2026, 11 de 70 órdenes correctivas (15,7 %; intervalo de 95 %: 7,2 a 24,2) se atendieron después de 48 horas, frente a 11 de 411 en mayo, junio, agosto, septiembre y octubre juntos (2,7 %; intervalo de 95 %: 1,1 a 4,2).
+
+**¿Cuánto confiar?** Mi indicador es un tiempo con valores extremos. Usé la mediana y el percentil 90 además del promedio (método C), porque unas pocas órdenes muy lentas inflan el promedio. Para saber si julio fue distinto de verdad, usé la proporción de órdenes atendidas después de 48 horas con su intervalo de 95 % (método B). Resultado: los intervalos no se tocan (7,2 a 24,2 frente a 1,1 a 4,2), así que la diferencia es más que el azar. Cada grupo tiene 11 casos, apenas por encima del mínimo de 10 que pide la fórmula.
+
+**Lo que no dice:**
+- Por qué julio tuvo más órdenes lentas. No sabemos si esas 11 comparten servicio, equipo, ejecutor o una acumulación de pendientes.
+- Qué equipos críticos (glucómetros, bombas de infusión, máquinas de gases) fallan más o se atienden más lento: el indicador no separa por tipo de equipo, porque falta preparar la tabla de equipos.
+- Si la mediana de julio (7,4 h) es distinta de la de los otros meses (4,0 a 4,8 h) más allá del azar: no se probó.
+- Si julio se repite cada año: solo hay seis meses completos de datos.
+- Noviembre (incompleto), las 12 correctivas sin `fecha_atencion` y las 2 con la atención antes de la solicitud quedan fuera.
+- Son datos sintéticos: las conclusiones no valen para un hospital real.
+
+**Conclusión (versión 1):** En el Hospital Monteverde, julio fue el peor mes: los equipos tardaron mucho más en ser atendidos, con un promedio de 93,7 horas frente a unas 10 en los demás meses, probablemente por una acumulación de pendientes.
+
+**Qué exageraba la versión 1:**
+- «El Hospital Monteverde» y «los equipos»: solo son las órdenes correctivas que tienen fecha de atención.
+- «Tardaron mucho más»: lo que se disparó fueron unas pocas órdenes muy lentas; la mayoría se atendió en horas.
+- «Un promedio de 93,7 horas»: el promedio solo, con valores extremos, engaña.
+- «Probablemente por una acumulación de pendientes»: es una causa que los datos no muestran.
+
+**Conclusión (versión 2):** En las órdenes correctivas del Hospital Monteverde (datos sintéticos), entre mayo y octubre de 2026, la mediana del tiempo de respuesta estuvo entre 4,0 y 4,8 horas en cinco de los seis meses. En julio, la proporción de órdenes atendidas después de 48 horas fue 15,7 % (intervalo de 95 %: 7,2 a 24,2), frente a 2,7 % en los otros cinco meses juntos (1,1 a 4,2): una diferencia mayor que la que da el azar. El cambio se concentra en las órdenes más lentas: el percentil 90 de julio fue 453,1 horas, frente a entre 22,2 y 30,5 en los demás meses. La mediana de julio (7,4 h) también fue mayor, pero no probamos si esa diferencia es más que el azar. No dice por qué pasó, qué equipos fueron ni si se repite cada año.
+
+**Recomendación:** Para quien coordina el mantenimiento, seguir cada mes la proporción de órdenes correctivas atendidas después de 48 horas, junto con la mediana, y no solo el promedio, porque en julio 11 de 70 órdenes pasaron de 48 horas y llevaron el promedio a 93,7 horas, mientras la mitad de las órdenes se atendió en menos de 7,4 horas. Antes de decidir qué equipos priorizar, revisar qué tienen en común esas 11 órdenes de julio (servicio, equipo, ejecutor y causa) y cruzar las órdenes con la tabla de equipos para saber cuáles son glucómetros, bombas de infusión o máquinas de gases.
